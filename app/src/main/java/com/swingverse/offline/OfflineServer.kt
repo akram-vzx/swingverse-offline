@@ -7,14 +7,19 @@ import java.io.File
 import java.io.FileInputStream
 
 /**
- * Answers every request the game makes from the files on the device, as if this were the site.
- * Nothing else is allowed out: analytics, play counts and the online leaderboard get a plain 404,
- * which the game already handles (it keeps best times on the device when there is no database).
+ * Answers the game's requests from the files on the device, as if this were the site.
+ *
+ * OFFLINE: nothing leaves the device. Analytics, play counts and the leaderboard get a plain 404,
+ *   which the game already handles (it keeps best times on the device when there is no database).
+ * ONLINE: every file that is on the device is still served from it; only the live parts
+ *   (leaderboard, play counts, live players) go to the real server. Returning null from
+ *   [handle] lets the WebView make that request itself, body included.
  */
 class OfflineServer(
     private val store: SiteStore,
     private val sync: SiteSync,
     private val shim: String,
+    private val online: Boolean,
 ) {
     private val localScene = Regex("""^/__local(/scene/[0-9a-f]{16}-\d+)$""")
     private val staticPath = Regex("""^/(assets|island)/[\w.\-]+$""")
@@ -32,17 +37,21 @@ class OfflineServer(
             return if (f != null && f.isFile) file(f, "application/octet-stream") else status(404)
         }
 
-        if (!read) return status(404)
-        if (path.startsWith("/play") || path.startsWith("/race") || path == "/vitals" ||
-            path.startsWith("/cdn-cgi") || path.startsWith("/scene/")
-        ) {
-            return status(404)
+        // The live parts of the site: the real server in ONLINE mode, a 404 in OFFLINE mode.
+        // (/scene/ only reaches here if a block is missing on the device; see offline-shim.js.)
+        if (path.startsWith("/play") || path.startsWith("/race") || path == "/vitals" || path.startsWith("/scene/")) {
+            return if (online) null else status(404)
         }
+        if (path.startsWith("/cdn-cgi")) return status(404)
+        if (!read) return status(404)
         if (path == "/" || path == "/index.html") return page()
 
         var f = store.file(path)
         if ((f == null || !f.isFile) && (staticPath.matches(path) || ROOT_FILES.contains(path))) {
-            f = sync.fallbackFetch(path) // missed by the crawler: fetched once if online
+            // Not on the device: ONLINE lets the WebView download it for this session only;
+            // OFFLINE tries once in case the network happens to be there.
+            if (online) return null
+            f = sync.fallbackFetch(path)
         }
         return if (f != null && f.isFile) file(f, mime(path)) else status(404)
     }

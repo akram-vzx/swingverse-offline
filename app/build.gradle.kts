@@ -11,13 +11,27 @@ android {
         applicationId = "com.swingverse.offline"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+    }
+
+    // One fixed key for every build, so a new APK always installs over the old one.
+    signingConfigs {
+        create("swingverse") {
+            storeFile = rootProject.file("swingverse.keystore")
+            storePassword = "swingverse2026"
+            keyAlias = "swingverse"
+            keyPassword = "swingverse2026"
+        }
     }
 
     buildTypes {
-        release {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("swingverse")
+        }
+        getByName("release") {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("swingverse")
         }
     }
 

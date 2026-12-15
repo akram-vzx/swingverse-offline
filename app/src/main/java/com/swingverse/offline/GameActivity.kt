@@ -3,6 +3,7 @@ package com.swingverse.offline
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -18,15 +19,21 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** Full-screen game. Back = the game's pause menu; two quick Backs = leave. */
+/** Full-screen landscape game, ONLINE or OFFLINE. Back = pause menu; two quick Backs = leave. */
 class GameActivity : Activity() {
 
     private lateinit var web: WebView
     private var lastBack = 0L
 
+    companion object {
+        const val EXTRA_ONLINE = "online"
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Entering the game, in either mode, turns the phone to landscape.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         val store = SiteStore(this)
         if (!store.installed()) {
@@ -43,7 +50,7 @@ class GameActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val shim = assets.open("offline-shim.js").bufferedReader().use { it.readText() }
-        val server = OfflineServer(store, SiteSync(store), shim)
+        val server = OfflineServer(store, SiteSync(store), shim, intent.getBooleanExtra(EXTRA_ONLINE, false))
 
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
@@ -70,7 +77,7 @@ class GameActivity : Activity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 // The system reclaimed the web process (memory): start the game screen again.
                 finish()
-                startActivity(Intent(this@GameActivity, GameActivity::class.java))
+                startActivity(Intent(this@GameActivity, GameActivity::class.java).putExtra(EXTRA_ONLINE, intent.getBooleanExtra(EXTRA_ONLINE, false)))
                 return true
             }
         }

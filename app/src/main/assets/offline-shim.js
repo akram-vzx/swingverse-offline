@@ -1,4 +1,4 @@
-// Injected first in <head> by the app. The game asks the server for its scene
+// Injected first in <head> by the app (both modes). The game asks the server for its scene
 // blocks with an encrypted POST. The app already holds those blocks on the
 // device (decrypted once, at download time), so this answers the same request
 // locally: it wraps the block for the page's own one-time key exactly as the
@@ -23,7 +23,7 @@
         const peerBytes = body instanceof ArrayBuffer ? body
           : body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)
         const local = await real('/__local' + url.pathname, { cache: 'no-store' })
-        if (!local.ok) return new Response(null, { status: 404 })
+        if (!local.ok) return real(input, init)
         const plain = await local.arrayBuffer()
         const pair = await crypto.subtle.generateKey(curve, false, ['deriveKey'])
         const pub = await crypto.subtle.exportKey('raw', pair.publicKey)
@@ -38,7 +38,7 @@
         out.set(new Uint8Array(sealed), 77)
         return new Response(out, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } })
       } catch (e) {
-        return new Response(null, { status: 500 })
+        return real(input, init)
       }
     }
     return real(input, init)

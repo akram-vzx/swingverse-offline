@@ -6,186 +6,232 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
-import java.text.SimpleDateFormat
-import java.util.Date
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** Start screen: play, download the game the first time, update it from the site. */
+/**
+ * Start screen: ONLINE MODE (updates first, then plays with the live leaderboard), OFFLINE MODE,
+ * UPDATE GAME (glows when the site has something new) and RESET GAME.
+ */
 class LauncherActivity : Activity() {
 
     private lateinit var store: SiteStore
     private lateinit var sync: SiteSync
-    private lateinit var status: TextView
-    private lateinit var detail: TextView
-    private lateinit var bar: ProgressBar
-    private lateinit var play: Button
-    private lateinit var update: Button
-    private lateinit var wipe: TextView
+    private lateinit var comic: ComicView
+    private lateinit var scrim: FrameLayout
+    private lateinit var oStatus: TextView
+    private lateinit var oDetail: TextView
+    private lateinit var oBar: ProgressBar
+    private lateinit var oCancel: Button
+    private lateinit var oOk: Button
 
     private val cancel = AtomicBoolean(false)
     private var syncing = false
     private var updateAvailable = false
-    private var message: String? = null
 
-    private val ink = Color.parseColor("#18152F")
-    private val sand = Color.parseColor("#FFCE94")
-    private val amber = Color.parseColor("#FFBD75")
-    private val mist = Color.parseColor("#CFC8E8")
+    private val ui: Typeface by lazy { Typeface.createFromAsset(assets, "fonts/ui.ttf") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SiteStore(this)
         sync = SiteSync(store)
-        build()
+
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        comic = ComicView(this)
+        comic.onPress = { b -> onButton(b) }
+
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.parseColor("#EFE3C8"))
+        root.addView(comic, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(buildOverlay(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        hideBars()
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        comic.dimOffline = !store.installed()
+        comic.updateAvailable = updateAvailable
+        hideBars()
         checkInBackground()
     }
 
-    // ------------------------------------------------------------------ UI
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
+    private fun hideBars() {
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        c.hide(WindowInsetsCompat.Type.systemBars())
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (scrim.visibility == View.VISIBLE && !syncing) hideOverlay() else super.onBackPressed()
+    }
+
+    // ------------------------------------------------------------------ overlay
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun label(text: String, sp: Float, color: Int, bold: Boolean = false): TextView =
-        TextView(this).apply {
-            this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+    private fun chip(text: String): Button = Button(this).apply {
+        this.text = text
+        typeface = ui
+        isAllCaps = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(Color.parseColor("#0A080C"))
+        stateListAnimator = null
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#FFD21F"))
+            setStroke(dp(3), Color.parseColor("#0A080C"))
+            cornerRadius = dp(8).toFloat()
         }
-
-    private fun pill(text: String, fill: Int, textColor: Int): Button =
-        Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTextColor(textColor)
-            setTypeface(typeface, Typeface.BOLD)
-            background = GradientDrawable().apply {
-                setColor(fill)
-                cornerRadius = dp(28).toFloat()
-            }
-            stateListAnimator = null
-        }
-
-    private fun build() {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(28), dp(36), dp(28), dp(36))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val title = label("SWINGVERSE", 34f, sand, bold = true).apply {
-            letterSpacing = 0.08f
-            setTypeface(typeface, Typeface.BOLD_ITALIC)
-        }
-        col.addView(title)
-        col.addView(label("اللعبة بدون إنترنت", 15f, mist).apply { setPadding(0, dp(4), 0, dp(28)) })
-
-        status = label("", 16f, Color.WHITE, bold = true)
-        col.addView(status)
-        detail = label("", 13f, mist).apply { setPadding(0, dp(6), 0, dp(14)) }
-        col.addView(detail)
-
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            visibility = View.GONE
-            max = 100
-        }
-        col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)).apply { bottomMargin = dp(18) })
-
-        fun wide() = LinearLayout.LayoutParams(dp(300), dp(54)).apply {
-            bottomMargin = dp(12)
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        play = pill("▶  العب", amber, ink)
-        play.setOnClickListener { startActivity(Intent(this, GameActivity::class.java)) }
-        col.addView(play, wide())
-
-        update = pill("", Color.parseColor("#2A2250"), sand)
-        update.setOnClickListener { if (syncing) cancel.set(true) else startSync() }
-        col.addView(update, wide())
-
-        wipe = label("حذف الملفات وإعادة التحميل", 13f, Color.parseColor("#ED8988")).apply {
-            setPadding(dp(12), dp(14), dp(12), dp(14))
-            setOnClickListener { confirmWipe() }
-        }
-        col.addView(wipe)
-
-        col.addView(
-            label("أثناء اللعب: زر الرجوع = قائمة الإيقاف المؤقت، وضغطتان سريعتان = خروج", 12f, Color.parseColor("#8F88B5"))
-                .apply { setPadding(0, dp(18), 0, 0) },
-        )
-
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(ink)
-            isFillViewport = true
-            addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-        })
     }
 
-    private fun refresh() {
-        val installed = store.installed()
-        val canPlay = installed && !syncing
-        play.isEnabled = canPlay
-        play.alpha = if (canPlay) 1f else 0.4f
-        update.text = when {
-            syncing -> "إلغاء"
-            !installed -> "⬇  تحميل اللعبة"
-            updateAvailable -> "⟳  تحديث اللعبة (يوجد جديد)"
-            else -> "⟳  تحديث اللعبة"
-        }
-        wipe.visibility = if (installed && !syncing) View.VISIBLE else View.GONE
-        bar.visibility = if (syncing) View.VISIBLE else View.GONE
+    private fun buildOverlay(): View {
+        scrim = FrameLayout(this)
+        scrim.setBackgroundColor(Color.argb(150, 0, 0, 0))
+        scrim.isClickable = true
+        scrim.visibility = View.GONE
 
-        if (!syncing) {
-            status.text = message ?: if (installed) "جاهزة للعب بدون إنترنت ✓" else "اضغط «تحميل اللعبة» (يلزم إنترنت لمرة واحدة)"
-            val meta = store.readMeta()
-            detail.text = if (installed && meta != null) {
-                val whenText = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(meta.updatedAt))
-                "آخر تحديث: $whenText   •   الحجم: ${mb(meta.bytes)}"
-            } else {
-                "سيتم تحميل ملفات اللعبة من موقعها وحفظها على الجهاز"
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(22), dp(20), dp(18))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EFE3C8"))
+                setStroke(dp(4), Color.parseColor("#0A080C"))
+                cornerRadius = dp(10).toFloat()
             }
         }
+        oStatus = TextView(this).apply {
+            typeface = ui
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextColor(Color.parseColor("#0A080C"))
+            gravity = Gravity.CENTER
+        }
+        oDetail = TextView(this).apply {
+            typeface = ui
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.parseColor("#3B3350"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        oBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        oCancel = chip("CANCEL").apply { setOnClickListener { cancel.set(true) } }
+        oOk = chip("OK").apply { setOnClickListener { hideOverlay() } }
+
+        card.addView(oStatus)
+        card.addView(oDetail)
+        card.addView(oBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(10)).apply { bottomMargin = dp(14) })
+        card.addView(oCancel, LinearLayout.LayoutParams(dp(180), dp(48)))
+        card.addView(oOk, LinearLayout.LayoutParams(dp(180), dp(48)))
+
+        scrim.addView(
+            card,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                .apply { setMargins(dp(26), 0, dp(26), 0) },
+        )
+        return scrim
+    }
+
+    private fun showBusy(title: String) {
+        oStatus.text = title
+        oDetail.text = ""
+        oBar.visibility = View.VISIBLE
+        oBar.isIndeterminate = true
+        oCancel.visibility = View.VISIBLE
+        oOk.visibility = View.GONE
+        scrim.visibility = View.VISIBLE
+        comic.busy = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun showMessage(text: String) {
+        oStatus.text = text
+        oDetail.text = ""
+        oBar.visibility = View.GONE
+        oCancel.visibility = View.GONE
+        oOk.visibility = View.VISIBLE
+        scrim.visibility = View.VISIBLE
+        comic.busy = true
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun hideOverlay() {
+        scrim.visibility = View.GONE
+        comic.busy = false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun mb(b: Long): String = String.format(Locale.US, "%.1f MB", b / 1048576.0)
 
-    // ------------------------------------------------------------------ actions
+    // ------------------------------------------------------------------ buttons
 
-    private fun startSync() {
+    private fun onButton(b: ComicView.Btn) {
+        if (syncing) return
+        when (b) {
+            ComicView.Btn.ONLINE -> startRun(playOnlineAfter = true)
+            ComicView.Btn.OFFLINE -> {
+                if (store.installed()) launchGame(false)
+                else showMessage("لا توجد ملفات على الجهاز بعد.\nاضغط ONLINE MODE أو UPDATE GAME لتحميل اللعبة مرة واحدة.")
+            }
+            ComicView.Btn.UPDATE -> startRun(playOnlineAfter = false)
+            ComicView.Btn.RESET -> confirmReset()
+        }
+    }
+
+    private fun launchGame(online: Boolean) {
+        startActivity(Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_ONLINE, online))
+    }
+
+    /**
+     * ONLINE MODE: if the site has not changed, go straight in; otherwise update first.
+     * UPDATE GAME: always bring the files up to date, then stay on this screen.
+     */
+    private fun startRun(playOnlineAfter: Boolean) {
         val firstTime = !store.installed()
         syncing = true
-        message = null
         cancel.set(false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        bar.isIndeterminate = true
-        status.text = "جاري التحضير…"
-        detail.text = "ابقَ داخل التطبيق حتى ينتهي"
-        refresh()
+        showBusy(if (firstTime) "جاري تحميل اللعبة…" else "جاري البحث عن تحديثات…")
 
         thread {
             var result: SiteSync.SyncResult? = null
             var error: Throwable? = null
+            var upToDate = false
             try {
-                result = sync.sync(cancel) { p -> runOnUiThread { showProgress(p) } }
+                if (playOnlineAfter && !firstTime) {
+                    upToDate = sync.checkUpdate() == SiteSync.Status.UP_TO_DATE
+                }
+                if (!upToDate) {
+                    result = sync.sync(cancel) { p -> runOnUiThread { showProgress(p) } }
+                }
             } catch (e: Throwable) {
                 error = e
             }
@@ -193,16 +239,30 @@ class LauncherActivity : Activity() {
             val res = result
             runOnUiThread {
                 syncing = false
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                message = when {
-                    err is SyncCancelled -> "تم الإلغاء — ما تم تحميله محفوظ ويمكن إكماله لاحقاً"
-                    err != null -> "فشل: ${err.message ?: err.javaClass.simpleName}"
-                    res != null && firstTime -> "تم تحميل اللعبة ✓ يمكنك اللعب الآن بدون إنترنت"
-                    res != null && res.changed -> "تم تحديث اللعبة ✓"
-                    else -> "أنت على آخر نسخة ✓"
+                comic.dimOffline = !store.installed()
+                when {
+                    err is SyncCancelled -> hideOverlay()
+                    err != null -> {
+                        val hint = if (store.installed()) "\nيمكنك اللعب الآن بوضع OFFLINE MODE." else ""
+                        showMessage("تعذر التحديث: ${err.message ?: err.javaClass.simpleName}$hint")
+                    }
+                    else -> {
+                        updateAvailable = false
+                        comic.updateAvailable = false
+                        if (playOnlineAfter) {
+                            hideOverlay()
+                            launchGame(true)
+                        } else {
+                            showMessage(
+                                when {
+                                    firstTime -> "تم تحميل اللعبة ✓\nيمكنك اللعب الآن بدون إنترنت."
+                                    res != null && res.changed -> "تم تحديث اللعبة ✓"
+                                    else -> "أنت على آخر نسخة ✓"
+                                },
+                            )
+                        }
+                    }
                 }
-                if (err == null) updateAvailable = false
-                refresh()
             }
         }
     }
@@ -210,15 +270,15 @@ class LauncherActivity : Activity() {
     private fun showProgress(p: SiteSync.Progress) {
         if (!syncing) return
         if (p.total > 0) {
-            bar.isIndeterminate = false
-            bar.max = p.total
-            bar.progress = p.done
-            status.text = "${p.done} / ${p.total} ملف"
+            oBar.isIndeterminate = false
+            oBar.max = p.total
+            oBar.progress = p.done
+            oStatus.text = "${p.done} / ${p.total}"
         } else {
-            bar.isIndeterminate = true
-            status.text = p.label
+            oBar.isIndeterminate = true
+            oStatus.text = p.label
         }
-        detail.text = "${mb(p.bytes)} تم تنزيلها   •   ${p.label}"
+        oDetail.text = "${mb(p.bytes)} تم تنزيلها   •   ${p.label}"
     }
 
     private fun checkInBackground() {
@@ -232,22 +292,33 @@ class LauncherActivity : Activity() {
             runOnUiThread {
                 if (st != null && !syncing) {
                     updateAvailable = st == SiteSync.Status.UPDATE_AVAILABLE
-                    refresh()
+                    comic.updateAvailable = updateAvailable
                 }
             }
         }
     }
 
-    private fun confirmWipe() {
+    private fun confirmReset() {
         AlertDialog.Builder(this)
-            .setMessage("حذف كل ملفات اللعبة من الجهاز؟ ستحتاج لتحميلها من جديد. (تقدمك داخل اللعبة لا يُحذف)")
-            .setPositiveButton("حذف") { _, _ ->
-                store.clear()
-                updateAvailable = false
-                message = null
-                refresh()
-            }
+            .setMessage("ماذا تريد أن تحذف؟")
+            .setPositiveButton("ملفات اللعبة فقط") { _, _ -> wipe(progress = false) }
+            .setNeutralButton("الملفات والتقدم") { _, _ -> wipe(progress = true) }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    private fun wipe(progress: Boolean) {
+        store.clear()
+        if (progress) {
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies(null)
+        }
+        updateAvailable = false
+        comic.updateAvailable = false
+        comic.dimOffline = true
+        showMessage(
+            (if (progress) "تم حذف الملفات والتقدم." else "تم حذف الملفات (تقدمك داخل اللعبة محفوظ).") +
+                "\nاضغط ONLINE MODE لتحميل اللعبة من جديد.",
+        )
     }
 }
