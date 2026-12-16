@@ -4,9 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -19,9 +17,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -29,6 +24,7 @@ import kotlin.concurrent.thread
 /**
  * Start screen: ONLINE MODE (updates first, then plays with the live leaderboard), OFFLINE MODE,
  * UPDATE GAME (glows when the site has something new) and RESET GAME.
+ * The system status and navigation bars stay visible here, so the notification shade pulls down normally.
  */
 class LauncherActivity : Activity() {
 
@@ -46,19 +42,10 @@ class LauncherActivity : Activity() {
     private var syncing = false
     private var updateAvailable = false
 
-    private val ui: Typeface by lazy { Typeface.createFromAsset(assets, "fonts/ui.ttf") }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SiteStore(this)
         sync = SiteSync(store)
-
-        if (Build.VERSION.SDK_INT >= 28) {
-            val lp = window.attributes
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            window.attributes = lp
-        }
-        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         comic = ComicView(this)
         comic.onPress = { b -> onButton(b) }
@@ -68,26 +55,13 @@ class LauncherActivity : Activity() {
         root.addView(comic, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(buildOverlay(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
-        hideBars()
     }
 
     override fun onResume() {
         super.onResume()
         comic.dimOffline = !store.installed()
         comic.updateAvailable = updateAvailable
-        hideBars()
         checkInBackground()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideBars()
-    }
-
-    private fun hideBars() {
-        val c = WindowInsetsControllerCompat(window, window.decorView)
-        c.hide(WindowInsetsCompat.Type.systemBars())
-        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
     @Deprecated("Deprecated in Java")
@@ -101,7 +75,6 @@ class LauncherActivity : Activity() {
 
     private fun chip(text: String): Button = Button(this).apply {
         this.text = text
-        typeface = ui
         isAllCaps = false
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTextColor(Color.parseColor("#0A080C"))
@@ -131,14 +104,12 @@ class LauncherActivity : Activity() {
             }
         }
         oStatus = TextView(this).apply {
-            typeface = ui
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(Color.parseColor("#0A080C"))
             gravity = Gravity.CENTER
         }
         oDetail = TextView(this).apply {
-            typeface = ui
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(Color.parseColor("#3B3350"))
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(10))
@@ -200,7 +171,7 @@ class LauncherActivity : Activity() {
             ComicView.Btn.ONLINE -> startRun(playOnlineAfter = true)
             ComicView.Btn.OFFLINE -> {
                 if (store.installed()) launchGame(false)
-                else showMessage("لا توجد ملفات على الجهاز بعد.\nاضغط ONLINE MODE أو UPDATE GAME لتحميل اللعبة مرة واحدة.")
+                else showMessage("There are no game files on this device yet.\nTap ONLINE MODE or UPDATE GAME to download them once.")
             }
             ComicView.Btn.UPDATE -> startRun(playOnlineAfter = false)
             ComicView.Btn.RESET -> confirmReset()
@@ -219,7 +190,7 @@ class LauncherActivity : Activity() {
         val firstTime = !store.installed()
         syncing = true
         cancel.set(false)
-        showBusy(if (firstTime) "جاري تحميل اللعبة…" else "جاري البحث عن تحديثات…")
+        showBusy(if (firstTime) "Downloading the game…" else "Checking for updates…")
 
         thread {
             var result: SiteSync.SyncResult? = null
@@ -243,8 +214,8 @@ class LauncherActivity : Activity() {
                 when {
                     err is SyncCancelled -> hideOverlay()
                     err != null -> {
-                        val hint = if (store.installed()) "\nيمكنك اللعب الآن بوضع OFFLINE MODE." else ""
-                        showMessage("تعذر التحديث: ${err.message ?: err.javaClass.simpleName}$hint")
+                        val hint = if (store.installed()) "\nYou can still play with OFFLINE MODE." else ""
+                        showMessage("Update failed: ${err.message ?: err.javaClass.simpleName}$hint")
                     }
                     else -> {
                         updateAvailable = false
@@ -255,9 +226,9 @@ class LauncherActivity : Activity() {
                         } else {
                             showMessage(
                                 when {
-                                    firstTime -> "تم تحميل اللعبة ✓\nيمكنك اللعب الآن بدون إنترنت."
-                                    res != null && res.changed -> "تم تحديث اللعبة ✓"
-                                    else -> "أنت على آخر نسخة ✓"
+                                    firstTime -> "Game downloaded ✓\nYou can now play without internet."
+                                    res != null && res.changed -> "Game updated ✓"
+                                    else -> "You already have the latest version ✓"
                                 },
                             )
                         }
@@ -278,7 +249,7 @@ class LauncherActivity : Activity() {
             oBar.isIndeterminate = true
             oStatus.text = p.label
         }
-        oDetail.text = "${mb(p.bytes)} تم تنزيلها   •   ${p.label}"
+        oDetail.text = "${mb(p.bytes)} downloaded   •   ${p.label}"
     }
 
     private fun checkInBackground() {
@@ -300,10 +271,10 @@ class LauncherActivity : Activity() {
 
     private fun confirmReset() {
         AlertDialog.Builder(this)
-            .setMessage("ماذا تريد أن تحذف؟")
-            .setPositiveButton("ملفات اللعبة فقط") { _, _ -> wipe(progress = false) }
-            .setNeutralButton("الملفات والتقدم") { _, _ -> wipe(progress = true) }
-            .setNegativeButton("إلغاء", null)
+            .setMessage("What do you want to delete?")
+            .setPositiveButton("Game files only") { _, _ -> wipe(progress = false) }
+            .setNeutralButton("Files and progress") { _, _ -> wipe(progress = true) }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -317,8 +288,8 @@ class LauncherActivity : Activity() {
         comic.updateAvailable = false
         comic.dimOffline = true
         showMessage(
-            (if (progress) "تم حذف الملفات والتقدم." else "تم حذف الملفات (تقدمك داخل اللعبة محفوظ).") +
-                "\nاضغط ONLINE MODE لتحميل اللعبة من جديد.",
+            (if (progress) "Game files and progress deleted." else "Game files deleted (your in-game progress is kept).") +
+                "\nTap ONLINE MODE to download the game again.",
         )
     }
 }

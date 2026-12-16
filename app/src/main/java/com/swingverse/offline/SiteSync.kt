@@ -109,7 +109,7 @@ class SiteSync(private val store: SiteStore) {
         // Makes sure one file is on the device. Returns the file to read, or null if an
         // optional file does not exist on the site.
         fun ensure(item: Item): File? {
-            val target = store.file(item.path) ?: throw IOException("مسار غير صالح: ${item.path}")
+            val target = store.file(item.path) ?: throw IOException("Invalid path: ${item.path}")
             if (item.immutable && target.exists() && target.length() > 0) return target
             if (item.scene) {
                 val data = fetchScene(item.path)
@@ -135,9 +135,9 @@ class SiteSync(private val store: SiteStore) {
 
         // 1. the home page --------------------------------------------------
         check()
-        cb(Progress(0, 0, 0, "الاتصال بموقع اللعبة…"))
+        cb(Progress(0, 0, 0, "Connecting to the game site…"))
         val home = retry { fetch("/") }
-        val homeBytes = home.bytes ?: throw IOException("تعذر فتح موقع اللعبة (HTTP ${home.code})")
+        val homeBytes = home.bytes ?: throw IOException("Could not open the game site (HTTP ${home.code})")
         val html = cleanHtml(String(homeBytes, Charsets.UTF_8))
 
         for (m in ATTR.findAll(html)) {
@@ -183,7 +183,7 @@ class SiteSync(private val store: SiteStore) {
         // 3. the island map ------------------------------------------------------
         val indexItem = Item("/island/index.json", immutable = false)
         plan[indexItem.path] = indexItem
-        val indexFile = retry { ensure(indexItem) } ?: throw IOException("تعذر قراءة island/index.json")
+        val indexFile = retry { ensure(indexItem) } ?: throw IOException("Could not read island/index.json")
         resolved.add(indexItem.path)
         val indexBytes = indexFile.readBytes()
         try {
@@ -194,7 +194,7 @@ class SiteSync(private val store: SiteStore) {
             val tiles = index.getJSONArray("tiles")
             for (i in 0 until tiles.length()) add("/island/" + tiles.getJSONArray(i).getString(2), immutable = true)
         } catch (e: JSONException) {
-            throw IOException("صيغة بيانات الخريطة تغيّرت في الموقع: ${e.message}")
+            throw IOException("The map data format changed on the site: ${e.message}")
         }
         add("/island/plan.json", immutable = false)
 
@@ -235,7 +235,7 @@ class SiteSync(private val store: SiteStore) {
         swap.add(Pair(htmlPart, htmlTarget))
         for ((part, target) in swap) {
             if (target.exists()) target.delete()
-            if (!part.renameTo(target)) throw IOException("تعذر حفظ ${target.name}")
+            if (!part.renameTo(target)) throw IOException("Could not save ${target.name}")
         }
 
         val keep = HashSet<String>()
@@ -249,7 +249,7 @@ class SiteSync(private val store: SiteStore) {
 
         val size = store.sizeBytes()
         store.writeMeta(Meta(fp, System.currentTimeMillis(), plan.size + 1, size, HashMap(etags)))
-        cb(Progress(total, total, bytesIn.get(), "تم"))
+        cb(Progress(total, total, bytesIn.get(), "Done"))
         return SyncResult(changed.get() > 0 || fp != old?.fingerprint, plan.size + 1, size)
     }
 
@@ -294,7 +294,7 @@ class SiteSync(private val store: SiteStore) {
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} — $path")
             r.body!!.bytes()
         }
-        if (resp.size < 77 + 16) throw IOException("رد غير صالح من الموقع ($path)")
+        if (resp.size < 77 + 16) throw IOException("Invalid reply from the site ($path)")
 
         val x = BigInteger(1, resp.copyOfRange(1, 33))
         val y = BigInteger(1, resp.copyOfRange(33, 65))
@@ -324,7 +324,7 @@ class SiteSync(private val store: SiteStore) {
         part.writeBytes(data)
         if (mutable) return part
         if (target.exists()) target.delete()
-        if (!part.renameTo(target)) throw IOException("تعذر حفظ ${target.name}")
+        if (!part.renameTo(target)) throw IOException("Could not save ${target.name}")
         return target
     }
 
