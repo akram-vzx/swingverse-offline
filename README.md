@@ -27,11 +27,22 @@ reveal the status bar, then swipe again (standard Android behaviour for full-scr
 
 ## Look
 
-The start screen is drawn entirely in code (`ComicView.kt`): no image files.
-Fonts live in `app/src/main/assets/fonts/`: `logo.ttf` for the SWINGVERSE logo, `ui.ttf` for the yellow boxes
-and the NEW UPDATE tag. Everything else uses the system font.
+The start screen is drawn in code (`ComicView.kt`) in the game's own palette: an ink-to-coral sky with
+fading halftone dots, a big sun behind the logo (`menu_logo.png`), the New York skyline, and sun-coloured
+boxes whose dots fade in a different direction each. Texts and boxes carry a cyan/magenta glitch fringe,
+and every few seconds a short burst tears the logo, one box and a few streaks sideways.
+`ui.ttf` (`app/src/main/assets/fonts/`) is used for the boxes and the NEW UPDATE tag only; everything
+else uses the system font.
 The launcher icon (a sun hidden behind the New York skyline, in the game's own colours) is in
 `app/src/main/res/drawable-nodpi/`, with a monochrome layer for Android 13 themed icons.
+
+## Performance
+
+The game already scales its own resolution and detail to the device. What the app adds, without touching
+the picture: while the game is open the screen is held at 60 Hz (`Cfg.GAME_REFRESH_HZ`, set it to 0 to
+disable), so a 90 or 120 Hz screen does not draw frames the game does not need; and WebView safe-browsing
+lookups are off, since everything is served locally. The start screen redraws continuously only during a
+glitch burst or while the update glow runs.
 
 ## Signing key
 

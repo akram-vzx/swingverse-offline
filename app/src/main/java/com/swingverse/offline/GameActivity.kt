@@ -48,6 +48,7 @@ class GameActivity : Activity() {
             window.attributes = lp
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        capRefreshRate()
 
         val shim = assets.open("offline-shim.js").bufferedReader().use { it.readText() }
         val server = OfflineServer(store, SiteSync(store), shim, intent.getBooleanExtra(EXTRA_ONLINE, false))
@@ -66,6 +67,7 @@ class GameActivity : Activity() {
             setSupportZoom(false)
             builtInZoomControls = false
             cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+            safeBrowsingEnabled = false // everything is served from this app, nothing to look up
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -85,6 +87,26 @@ class GameActivity : Activity() {
         hideBars()
 
         web.loadUrl(Cfg.ORIGIN + "/")
+    }
+
+    /** Holds the screen at [Cfg.GAME_REFRESH_HZ] while the game is open (see Cfg). */
+    private fun capRefreshRate() {
+        val hz = Cfg.GAME_REFRESH_HZ
+        if (hz <= 0f) return
+        try {
+            val lp = window.attributes
+            lp.preferredRefreshRate = hz
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            val now = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .minByOrNull { Math.abs(it.refreshRate - hz) }
+            if (best != null && Math.abs(best.refreshRate - hz) < 2f) lp.preferredDisplayModeId = best.modeId
+            window.attributes = lp
+        } catch (e: Exception) {
+            // A device that refuses the hint simply keeps its own refresh rate.
+        }
     }
 
     private fun hideBars() {
