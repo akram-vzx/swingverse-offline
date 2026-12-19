@@ -1,9 +1,10 @@
 <resources>
-    <!-- Start screen: normal system bars (ink, like the screen), so the notification shade pulls down as usual. -->
+    <!-- Start screen: normal system bars (rose at the top, navy at the bottom, like the screen),
+         so the notification shade pulls down as usual. -->
     <style name="Theme.App" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowBackground">@color/ink</item>
-        <item name="android:statusBarColor">@color/ink</item>
-        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowBackground">@color/navy</item>
+        <item name="android:statusBarColor">@color/rose</item>
+        <item name="android:navigationBarColor">@color/navy</item>
     </style>
 
     <!-- Game: black; the bars are hidden in code with the standard swipe-to-reveal behaviour. -->

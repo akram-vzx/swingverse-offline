@@ -51,7 +51,7 @@ class LauncherActivity : Activity() {
         comic.onPress = { b -> onButton(b) }
 
         val root = FrameLayout(this)
-        root.setBackgroundColor(Color.parseColor("#18152F"))
+        root.setBackgroundColor(Color.parseColor("#1E223B"))
         root.addView(comic, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(buildOverlay(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
@@ -77,11 +77,11 @@ class LauncherActivity : Activity() {
         this.text = text
         isAllCaps = false
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        setTextColor(Color.parseColor("#201B34"))
+        setTextColor(Color.parseColor("#1E223B"))
         stateListAnimator = null
         background = GradientDrawable().apply {
-            setColor(Color.parseColor("#FFBD75"))
-            setStroke(dp(3), Color.parseColor("#201B34"))
+            setColor(Color.parseColor("#F7A98F"))
+            setStroke(dp(3), Color.parseColor("#1E223B"))
             cornerRadius = dp(8).toFloat()
         }
     }
@@ -98,19 +98,19 @@ class LauncherActivity : Activity() {
             setPadding(dp(20), dp(22), dp(20), dp(18))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FFEDCF"))
-                setStroke(dp(4), Color.parseColor("#201B34"))
+                setColor(Color.parseColor("#1E223B"))
+                setStroke(dp(4), Color.parseColor("#ED7F6E"))
                 cornerRadius = dp(10).toFloat()
             }
         }
         oStatus = TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            setTextColor(Color.parseColor("#201B34"))
+            setTextColor(Color.parseColor("#FFE9E0"))
             gravity = Gravity.CENTER
         }
         oDetail = TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(Color.parseColor("#473150"))
+            setTextColor(Color.parseColor("#BF6C98"))
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(10))
         }

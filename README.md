@@ -27,10 +27,12 @@ reveal the status bar, then swipe again (standard Android behaviour for full-scr
 
 ## Look
 
-The start screen is drawn in code (`ComicView.kt`) in the game's own palette: an ink-to-coral sky with
-fading halftone dots, a big sun behind the logo (`menu_logo.png`), the New York skyline, and sun-coloured
-boxes whose dots fade in a different direction each. Texts and boxes carry a cyan/magenta glitch fringe,
-and every few seconds a short burst tears the logo, one box and a few streaks sideways.
+The start screen is drawn in code (`ComicView.kt`) in a Spider-Verse sunset palette (coral sky with fading
+halftone dots, a low sun behind three rows of New York rooftops, salmon boxes whose dots fade in a different
+direction each) with the supplied logo (`menu_logo.png`) and a soft glow behind it. Texts and boxes carry a
+lavender/pink glitch fringe. Every 3.4 s a short burst tears the logo, one box and a few streaks sideways;
+every 1.5 s a smaller, weaker burst does a part of the same. When an update is found, the UPDATE GAME box
+glows in the city's glow colours and a white NEW UPDATE tag appears.
 `ui.ttf` (`app/src/main/assets/fonts/`) is used for the boxes and the NEW UPDATE tag only; everything
 else uses the system font.
 The launcher icon (a sun hidden behind the New York skyline, in the game's own colours) is in

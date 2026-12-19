@@ -20,6 +20,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -28,16 +29,17 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The start screen, drawn in code in the game's own palette: an ink-to-coral sky with fading
- * halftone dots, a big sun behind the SWINGVERSE logo, the New York skyline, and four sun-coloured
- * label buttons whose dots fade in a different direction each.
+ * The start screen, drawn in code in a Spider-Verse sunset palette: a coral sky with fading
+ * halftone dots, the supplied logo with a soft glow behind it, a low sun hidden behind layered New
+ * York rooftops, and four salmon label boxes whose dots fade in a different direction each.
  *
- * Glitch effects: texts and boxes carry a permanent cyan/magenta fringe, and every few seconds a
- * short burst tears the logo, one box and a few streaks sideways.
+ * Glitch effects: texts and boxes carry a permanent lavender/pink fringe. Every 3.4 s a short
+ * burst tears the logo, one box and a few streaks sideways; every 1.5 s a smaller, weaker burst
+ * does a part of the same.
  *
  * Everything is laid out in a virtual 672 x 1500 space, scaled to fit the screen and centred.
- * The still parts are painted once into a bitmap; only the logo and the buttons are drawn per
- * frame, and the view only redraws continuously while a glitch burst or the update glow runs.
+ * The still parts are painted once into a bitmap; only the logo and the boxes are drawn per
+ * frame, and the view only redraws continuously while a burst or the update glow runs.
  */
 class ComicView(context: Context) : View(context) {
 
@@ -53,7 +55,7 @@ class ComicView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** When true the UPDATE GAME box pulses and the white NEW UPDATE tag shows. */
+    /** When true the UPDATE GAME box glows and the white NEW UPDATE tag shows. */
     var updateAvailable = false
         set(v) {
             field = v
@@ -78,25 +80,25 @@ class ComicView(context: Context) : View(context) {
 
     private class Face(val bmp: Bitmap, val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 
-    // ------------------------------------------------------------ palette (the game's own)
+    // ------------------------------------------------------------ palette
 
-    private val ink = col("#18152F")
-    private val ink2 = col("#201B34")
-    private val plum = col("#473150")
-    private val maroon = col("#73444B")
-    private val pop = col("#EF6161")
-    private val sun = col("#FFBD75")
-    private val sunLight = col("#FFCE94")
-    private val peach = col("#FF9F74")
-    private val sheet = col("#FFEDCF")
-    private val cyan = col("#33E6FF")
-    private val magenta = col("#FF2E93")
+    private val salmon = col("#ED7F6E")
+    private val lavender = col("#71649C")
+    private val indigo = col("#404272")
+    private val navy = col("#1E223B")
+    private val pink = col("#BF6C98")
+    private val rose = col("#A64863")
+    private val coral = col("#DB5266")
+    private val maroon = col("#4F0914")
+    private val boxFace = col("#F7A98F") // a lighter tint of the salmon, so the boxes stand out
+    private val glowOuter = col("#F29479") // the city's glow colours
+    private val glowInner = col("#FFB596")
 
     private val btnPts = mapOf(
-        Btn.ONLINE to floatArrayOf(92f, 628f, 470f, 622f, 460f, 703f, 101f, 715f),
-        Btn.OFFLINE to floatArrayOf(200f, 813f, 597f, 810f, 588f, 896f, 209f, 903f),
-        Btn.UPDATE to floatArrayOf(77f, 998f, 462f, 997f, 455f, 1083f, 83f, 1093f),
-        Btn.RESET to floatArrayOf(222f, 1186f, 580f, 1186f, 572f, 1268f, 228f, 1279f),
+        Btn.ONLINE to floatArrayOf(92f, 548f, 470f, 542f, 460f, 623f, 101f, 635f),
+        Btn.OFFLINE to floatArrayOf(200f, 716f, 597f, 713f, 588f, 799f, 209f, 806f),
+        Btn.UPDATE to floatArrayOf(77f, 884f, 462f, 883f, 455f, 969f, 83f, 979f),
+        Btn.RESET to floatArrayOf(222f, 1052f, 580f, 1052f, 572f, 1134f, 228f, 1145f),
     )
     private val btnLabel = mapOf(
         Btn.ONLINE to "ONLINE MODE",
@@ -178,112 +180,137 @@ class ComicView(context: Context) : View(context) {
         c.translate(ox, oy)
         c.scale(s, s)
         drawSky(c)
+        drawLogoGlow(c)
         drawSun(c)
         drawSkyline(c)
-        drawTears(c)
         return bmp
     }
 
-    /** Ink at the top to coral at the horizon, with plum dots fading from two corners. */
+    /** Rose at the top, coral in the middle, salmon at the horizon; maroon dots fade from two corners. */
     private fun drawSky(c: Canvas) {
         val p = Paint()
         p.shader = LinearGradient(
             0f, vy0, 0f, vy1,
-            intArrayOf(ink, col("#2A2146"), plum, maroon, pop, peach),
-            floatArrayOf(0f, 0.34f, 0.55f, 0.72f, 0.86f, 1f), Shader.TileMode.CLAMP,
+            intArrayOf(rose, coral, col("#DF5C69"), col("#E8737A"), salmon, col("#F29479")),
+            floatArrayOf(0f, 0.28f, 0.62f, 0.80f, 0.90f, 1f), Shader.TileMode.CLAMP,
         )
         c.drawRect(vx0, vy0, vx1, vy1, p)
         p.shader = null
         p.isAntiAlias = true
-        p.color = col("#5A3340", 150)
+        p.color = withAlpha(maroon, 70)
         val diag = hypot(vx1 - vx0, vy1 - vy0)
         dots(c, p, vx0, vy0, vx1, vy1, 9f, 3.6f) { x, y ->
             val a = clamp01(1f - hypot(vx1 - x, y - vy0) / (diag * 0.42f))
-            val b = clamp01(1f - hypot(x - vx0, vy1 - y) / (diag * 0.36f)) * 0.8f
+            val b = clamp01(1f - hypot(x - vx0, vy1 - y) / (diag * 0.30f)) * 0.7f
             max(a, b)
         }
     }
 
-    /** A big sun with a coral halo and dots that grow toward its lower edge. */
+    /** A soft light behind the logo, so its black letters read against the coral sky. */
+    private fun drawLogoGlow(c: Canvas) {
+        val peachLight = col("#FFD2B8")
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = RadialGradient(
+            0f, 0f, 380f,
+            intArrayOf(withAlpha(peachLight, 110), withAlpha(peachLight, 73), withAlpha(peachLight, 42), withAlpha(peachLight, 16), withAlpha(peachLight, 0)),
+            floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f), Shader.TileMode.CLAMP,
+        )
+        c.save()
+        c.translate(336f, 318f)
+        c.scale(1f, 150f / 380f) // a circle squashed into an ellipse that follows the logo
+        c.drawCircle(0f, 0f, 380f, p)
+        c.restore()
+    }
+
+    /** A low sun with a peach halo; the rooftops drawn next hide its lower part. */
     private fun drawSun(c: Canvas) {
         val cx = 336f
-        val cy = 300f
-        val r = 300f
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-        glow.maskFilter = BlurMaskFilter(30f, BlurMaskFilter.Blur.NORMAL)
-        for ((rad, a) in listOf(420f to 10, 380f to 14, 350f to 20, 325f to 28, 310f to 40)) {
-            glow.color = withAlpha(pop, a)
-            c.drawCircle(cx, cy, rad, glow)
+        val cy = vy1 - 205f
+        val r = 165f
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+        halo.maskFilter = BlurMaskFilter(40f, BlurMaskFilter.Blur.NORMAL)
+        for ((rad, a) in listOf(300f to 14, 260f to 20, 230f to 28, 205f to 40, 185f to 56)) {
+            halo.color = withAlpha(glowInner, a)
+            c.drawCircle(cx, cy, rad, halo)
         }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = RadialGradient(
-            cx, cy - 30f, r + 30f,
-            intArrayOf(col("#FFF3D8"), sunLight, sun, peach),
-            floatArrayOf(0f, 0.4f, 0.78f, 1f), Shader.TileMode.CLAMP,
+            cx, cy - 18f, r + 18f,
+            intArrayOf(col("#FFF0E0"), col("#FFD3B8"), col("#FFB08F")),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
         )
         c.drawCircle(cx, cy, r, p)
         p.shader = null
-        p.color = withAlpha(pop, 150)
+        p.color = withAlpha(coral, 120)
         val disc = Path()
         disc.addCircle(cx, cy, r, Path.Direction.CW)
         c.save()
         c.clipPath(disc)
-        dots(c, p, cx - r, cy - 20f, cx + r, cy + r, 9f, 3.8f) { _, y -> clamp01((y - (cy - 20f)) / (r + 20f)) }
+        dots(c, p, cx - r, cy - r * 0.4f, cx + r, cy + r, 8f, 3.4f) { _, y -> clamp01((y - (cy - r * 0.4f)) / (r * 1.4f)) }
         c.restore()
     }
 
-    /** Rooftops along the bottom of the screen, with the Empire State and One WTC on either side. */
-    private fun drawSkyline(c: Canvas) {
-        val base = vy1
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-        glow.maskFilter = BlurMaskFilter(40f, BlurMaskFilter.Blur.NORMAL)
-        glow.color = withAlpha(peach, 70)
-        c.drawRect(vx0, base - 230f, vx1, base + 20f, glow)
+    private fun heightAt(x: Float, lo: Float, hi: Float): Float {
+        val t = clamp01(abs(x - 336f) / 340f)
+        return lo + (hi - lo) * t * t
+    }
 
+    /**
+     * One row of rooftops. Rows are taller toward the screen edges, so the sun stays visible in the
+     * middle. The near row also gets a peach rim on its top edges and the two landmark towers.
+     */
+    private fun rooftops(
+        c: Canvas, seed: Long, lo: Float, hi: Float, wMin: Float, wVar: Float,
+        color: Int, lit: IntArray, dens: Float, windowSeed: Long, near: Boolean,
+    ) {
+        val base = vy1
         val shapes = ArrayList<Path>()
-        val r = Lcg(41)
+        val r = Lcg(seed)
         var x = vx0
         while (x < vx1) {
-            val w = 26f + r.f() * 44f
-            val top = base - 70f - r.f() * 80f
+            val w = wMin + r.f() * wVar
+            val top = base - (heightAt(x + w / 2f, lo, hi) + (r.f() - 0.5f) * 34f)
             val b = Path()
             b.addRect(x, top, x + w, base + 20f, Path.Direction.CW)
             shapes.add(b)
             x += w + 1f
         }
-        val esb = floatArrayOf(
-            56f, 0f, 56f, -170f, 64f, -170f, 64f, -196f, 72f, -196f, 72f, -220f, 79f, -220f, 79f, -236f,
-            83f, -236f, 83f, -262f, 86f, -300f, 88f, -310f, 90f, -300f, 93f, -262f, 93f, -236f, 97f, -236f,
-            97f, -220f, 104f, -220f, 104f, -196f, 112f, -196f, 112f, -170f, 120f, -170f, 120f, 0f,
-        )
-        val wtc = floatArrayOf(536f, 0f, 536f, -150f, 546f, -150f, 546f, -162f, 554f, -300f, 578f, -300f, 586f, -162f, 586f, -150f, 596f, -150f, 596f, 0f)
-        val spire = floatArrayOf(565f, -300f, 566f, -352f, 567f, -300f)
-        for (rel in listOf(esb, wtc, spire)) {
-            val q = FloatArray(rel.size)
-            for (i in rel.indices) q[i] = rel[i] + if (i % 2 == 1) base else 0f
-            shapes.add(pathOf(q))
+        if (near) {
+            val esb = floatArrayOf(
+                56f, 0f, 56f, -170f, 64f, -170f, 64f, -196f, 72f, -196f, 72f, -220f, 79f, -220f, 79f, -236f,
+                83f, -236f, 83f, -262f, 86f, -300f, 88f, -310f, 90f, -300f, 93f, -262f, 93f, -236f, 97f, -236f,
+                97f, -220f, 104f, -220f, 104f, -196f, 112f, -196f, 112f, -170f, 120f, -170f, 120f, 0f,
+            )
+            val wtc = floatArrayOf(536f, 0f, 536f, -150f, 546f, -150f, 546f, -162f, 554f, -300f, 578f, -300f, 586f, -162f, 586f, -150f, 596f, -150f, 596f, 0f)
+            val spire = floatArrayOf(565f, -300f, 566f, -352f, 567f, -300f)
+            for (rel in listOf(esb, wtc, spire)) {
+                val q = FloatArray(rel.size)
+                for (i in rel.indices) q[i] = rel[i] + if (i % 2 == 1) base else 0f
+                shapes.add(pathOf(q))
+            }
         }
 
         val layer = c.saveLayer(RectF(vx0, base - 420f, vx1, base + 30f), null)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        c.save()
-        c.translate(0f, -2f) // a peach rim on every top edge
-        p.color = withAlpha(peach, 230)
-        for (sh in shapes) c.drawPath(sh, p)
-        c.restore()
-        p.color = ink
+        if (near) {
+            c.save()
+            c.translate(0f, -2f)
+            p.color = withAlpha(col("#F7A58A"), 235)
+            for (sh in shapes) c.drawPath(sh, p)
+            c.restore()
+        }
+        p.color = color
         for (sh in shapes) c.drawPath(sh, p)
 
         // lit windows, only where there is a building
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        val wr = Lcg(8)
-        val tint = intArrayOf(sunLight, peach, sheet)
-        var y = base - 300f
+        val wr = Lcg(windowSeed)
+        var y = base - 360f
         while (y < base) {
             var wx = vx0 + 2f
             while (wx < vx1) {
-                if (wr.f() < 0.16f) {
-                    p.color = withAlpha(tint[(wr.f() * 3f).toInt() % 3], 220)
+                if (wr.f() < dens) {
+                    p.color = withAlpha(lit[(wr.f() * lit.size).toInt() % lit.size], 200)
                     c.drawRect(wx, y, wx + 2.8f, y + 4f, p)
                 }
                 wx += 7f
@@ -294,20 +321,16 @@ class ComicView(context: Context) : View(context) {
         c.restoreToCount(layer)
     }
 
-    /** Thin cyan, magenta and cream tears on the screen edges: a glitch that is always there. */
-    private fun drawTears(c: Canvas) {
-        val p = Paint()
-        val r = Lcg(77)
-        val tints = intArrayOf(cyan, magenta, sheet)
-        repeat(14) {
-            val y = 60f + r.f() * 1380f
-            val left = r.f() < 0.5f
-            val w = 24f + r.f() * 90f
-            val h = 2f + r.f() * 4f
-            p.color = withAlpha(tints[(r.f() * 3f).toInt() % 3], 150)
-            val x = if (left) vx0 else vx1 - w
-            c.drawRect(x, y, x + w, y + h, p)
-        }
+    /** Far lavender haze, mid indigo, near navy with the Empire State and One WTC: depth like the reference. */
+    private fun drawSkyline(c: Canvas) {
+        val base = vy1
+        rooftops(c, 41, 105f, 265f, 30f, 44f, lavender, intArrayOf(pink, glowOuter), 0.06f, 3, false)
+        val haze = Paint(Paint.ANTI_ALIAS_FLAG)
+        haze.maskFilter = BlurMaskFilter(50f, BlurMaskFilter.Blur.NORMAL)
+        haze.color = withAlpha(glowOuter, 70)
+        c.drawRect(vx0, base - 220f, vx1, base + 30f, haze)
+        rooftops(c, 17, 75f, 190f, 28f, 40f, indigo, intArrayOf(pink, salmon), 0.10f, 5, false)
+        rooftops(c, 29, 45f, 120f, 26f, 44f, navy, intArrayOf(salmon, pink, coral), 0.17f, 8, true)
     }
 
     /** Where the dots of each box are densest: every box fades its own way. */
@@ -337,7 +360,7 @@ class ComicView(context: Context) : View(context) {
         return floatArrayOf(x0, y0, x1, y1)
     }
 
-    /** The sun-coloured face of one box with its darker fading dots, painted once. */
+    /** The face of one box with its darker fading dots, painted once. */
     private fun renderFace(b: Btn): Face {
         val bb = bounds(b)
         val x0 = bb[0]
@@ -352,11 +375,11 @@ class ComicView(context: Context) : View(context) {
         c.translate(-x0, -y0)
         val path = pathOf(btnPts.getValue(b))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = sun
+        p.color = boxFace
         c.drawPath(path, p)
         c.save()
         c.clipPath(path)
-        p.color = col("#E9774A", 200)
+        p.color = withAlpha(rose, 175)
         dots(c, p, x0, y0, x1, y1, 7f, 2.7f) { x, y -> fade(b, x, y, x0, y0, x1, y1) }
         c.restore()
         return Face(bmp, x0, y0, x1, y1)
@@ -365,79 +388,96 @@ class ComicView(context: Context) : View(context) {
     // ------------------------------------------------------------ live layer
 
     private companion object {
-        const val CYCLE = 3400L // one glitch burst every 3.4 s
-        const val BURST = 230L // lasting a quarter of a second
+        const val BIG_CYCLE = 3400L // the large burst: every 3.4 s, a quarter of a second long
+        const val BIG_BURST = 230L
+        const val MINI_CYCLE = 1500L // the small burst: every 1.5 s, a tenth of a second long
+        const val MINI_BURST = 120L
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(ink)
+        canvas.drawColor(navy)
         still?.let { canvas.drawBitmap(it, 0f, 0f, null) }
 
         val now = SystemClock.uptimeMillis()
-        val cycle = now / CYCLE
-        val phase = now % CYCLE
-        val glitching = phase < BURST
-        // A fresh random pattern every 60 ms inside the burst.
-        val rnd = Lcg(cycle * 7919L + (phase / 60L) * 131L + 13L)
-        val victim = Btn.values()[(Lcg(cycle * 31L + 5L).f() * 4f).toInt() % 4]
+        val bigCycle = now / BIG_CYCLE
+        val bigPhase = now % BIG_CYCLE
+        val miniCycle = now / MINI_CYCLE
+        val miniPhase = now % MINI_CYCLE
+        val big = bigPhase < BIG_BURST
+        val mini = !big && miniPhase < MINI_BURST
+        val level = if (big) 2 else if (mini) 1 else 0
+        // A fresh random pattern every 60 ms inside a large burst and every 40 ms inside a small one.
+        val rnd = if (big) Lcg(bigCycle * 7919L + (bigPhase / 60L) * 131L + 13L) else Lcg(miniCycle * 104729L + (miniPhase / 40L) * 977L + 29L)
+        val victimSeed = if (big) bigCycle * 31L + 5L else miniCycle * 53L + 7L
+        val victim = Btn.values()[(Lcg(victimSeed).f() * 4f).toInt() % 4]
 
         canvas.save()
         canvas.translate(ox, oy)
         canvas.scale(s, s)
-        if (glitching) drawStreaks(canvas, rnd)
-        drawLogo(canvas, glitching, rnd)
+        if (level == 2) drawStreaks(canvas, rnd, 7, 80f, 220f, 3f, 9f, 120)
+        if (level == 1) drawStreaks(canvas, rnd, 3, 40f, 80f, 2f, 3f, 90)
+        drawLogo(canvas, level, rnd)
         val pulse = 0.55f + 0.45f * sin(now / 170.0).toFloat()
         for (b in Btn.values()) {
-            if (glitching && b == victim) drawTorn(canvas, b, pulse, rnd) else drawButton(canvas, b, pulse)
+            if (level > 0 && b == victim) drawTorn(canvas, b, pulse, rnd, level) else drawButton(canvas, b, pulse)
         }
-        if (updateAvailable) {
-            drawBolts(canvas, pulse)
-            drawNewTag(canvas)
-        }
+        if (updateAvailable) drawNewTag(canvas)
         canvas.restore()
 
         when {
             updateAvailable -> postInvalidateDelayed(33) // glow pulse, about 30 fps
-            glitching -> postInvalidateOnAnimation()
-            else -> postInvalidateDelayed(CYCLE - phase) // sleep until the next burst
+            level > 0 -> postInvalidateOnAnimation()
+            else -> postInvalidateDelayed(min(BIG_CYCLE - bigPhase, MINI_CYCLE - miniPhase)) // sleep until the next burst
         }
     }
 
-    private fun drawStreaks(c: Canvas, r: Lcg) {
+    private fun drawStreaks(c: Canvas, r: Lcg, count: Int, wMin: Float, wVar: Float, hMin: Float, hVar: Float, alpha: Int) {
         val p = Paint()
-        val tints = intArrayOf(cyan, magenta, sheet)
-        repeat(7) {
+        val tints = intArrayOf(lavender, pink, indigo)
+        repeat(count) {
             val x = r.f() * 420f
             val y = 100f + r.f() * 1300f
-            val w = 80f + r.f() * 220f
-            val h = 3f + r.f() * 9f
-            p.color = withAlpha(tints[(r.f() * 3f).toInt() % 3], 120)
+            val w = wMin + r.f() * wVar
+            val h = hMin + r.f() * hVar
+            p.color = withAlpha(tints[(r.f() * 3f).toInt() % 3], alpha)
             c.drawRect(x, y, x + w, y + h, p)
         }
     }
 
-    /** The supplied logo; in a burst it splits into cyan and magenta ghosts and sliced bands. */
-    private fun drawLogo(c: Canvas, glitching: Boolean, r: Lcg) {
+    /**
+     * The supplied logo. Level 2 (large burst): lavender and pink ghosts and sliced bands that slide
+     * far. Level 1 (small burst): fainter ghosts and one band that slips a little.
+     */
+    private fun drawLogo(c: Canvas, level: Int, r: Lcg) {
         val bmp = logo ?: return
         val w = 600f
         val h = w * bmp.height / bmp.width
         val x0 = 336f - w / 2f
         val y0 = 318f - h / 2f
         val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        if (!glitching) {
+        if (level == 0) {
             c.drawBitmap(bmp, null, RectF(x0, y0, x0 + w, y0 + h), p)
             return
         }
-        for ((dx, tint) in listOf(-8f to withAlpha(cyan, 170), 8f to withAlpha(magenta, 170))) {
+        val ghost = if (level == 2) 8f else 3f
+        val ghostAlpha = if (level == 2) 170 else 110
+        for ((dx, tint) in listOf(-ghost to withAlpha(lavender, ghostAlpha), ghost to withAlpha(pink, ghostAlpha))) {
             p.colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
             c.drawBitmap(bmp, null, RectF(x0 + dx, y0, x0 + dx + w, y0 + h), p)
         }
         p.colorFilter = null
         val bands = 6
         val sh = bmp.height / bands
+        val hot = (r.f() * bands).toInt().coerceAtMost(bands - 1)
         for (i in 0 until bands) {
-            val shift = if (r.f() < 0.45f) 0f else (r.f() * 2f - 1f) * 16f
+            val shift = if (level == 2) {
+                if (r.f() < 0.45f) 0f else (r.f() * 2f - 1f) * 16f
+            } else if (i == hot) {
+                (if (r.f() < 0.5f) -1f else 1f) * (3f + r.f() * 6f)
+            } else {
+                0f
+            }
             val src = Rect(0, i * sh, bmp.width, if (i == bands - 1) bmp.height else (i + 1) * sh)
             val top = y0 + h * i / bands
             val bottom = if (i == bands - 1) y0 + h else y0 + h * (i + 1) / bands
@@ -445,13 +485,20 @@ class ComicView(context: Context) : View(context) {
         }
     }
 
-    /** A box in a burst: cut into bands that slide sideways. */
-    private fun drawTorn(c: Canvas, b: Btn, pulse: Float, r: Lcg) {
+    /** A box in a burst, cut into bands that slide sideways (level 1: only one band, and less). */
+    private fun drawTorn(c: Canvas, b: Btn, pulse: Float, r: Lcg, level: Int) {
         val bb = bounds(b)
         val bands = 5
         val bh = (bb[3] - bb[1]) / bands
+        val hot = (r.f() * bands).toInt().coerceAtMost(bands - 1)
         for (i in 0 until bands) {
-            val shift = if (r.f() < 0.4f) 0f else (r.f() * 2f - 1f) * 14f
+            val shift = if (level == 2) {
+                if (r.f() < 0.4f) 0f else (r.f() * 2f - 1f) * 14f
+            } else if (i == hot) {
+                (if (r.f() < 0.5f) -1f else 1f) * (3f + r.f() * 5f)
+            } else {
+                0f
+            }
             // the first band also takes the glow above the box, the last one the shadow below it
             val top = if (i == 0) bb[1] - 40f else bb[1] + bh * i
             val bottom = if (i == bands - 1) bb[3] + 40f else bb[1] + bh * (i + 1)
@@ -480,23 +527,23 @@ class ComicView(context: Context) : View(context) {
                 88f to 16, 76f to 22, 64f to 28, 52f to 38, 42f to 50,
                 32f to 66, 24f to 86, 16f to 114, 10f to 150, 5f to 200,
             )
-            for ((w, a) in rings) {
-                p.strokeWidth = w
-                p.color = withAlpha(sunLight, (a * (0.4f + pulse)).toInt())
+            for ((i, ring) in rings.withIndex()) {
+                p.strokeWidth = ring.first
+                p.color = withAlpha(if (i < 5) glowOuter else glowInner, (ring.second * (0.4f + pulse)).toInt())
                 c.drawPath(outline, p)
             }
         }
 
-        // coral drop shadow, then the cyan / magenta fringe of the border
+        // maroon drop shadow, then the lavender / pink fringe of the border
         p.style = Paint.Style.FILL
-        p.color = pop
+        p.color = maroon
         c.drawPath(offsetPath(pts, shadow, shadow + 1f), p)
         p.style = Paint.Style.STROKE
         p.strokeJoin = Paint.Join.ROUND
         p.strokeWidth = 4f
-        p.color = withAlpha(magenta, 210)
+        p.color = withAlpha(pink, 220)
         c.drawPath(offsetPath(pts, -3f, 2f), p)
-        p.color = withAlpha(cyan, 210)
+        p.color = withAlpha(lavender, 220)
         c.drawPath(offsetPath(pts, 3f, -2f), p)
 
         val face = pathOf(pts)
@@ -505,16 +552,16 @@ class ComicView(context: Context) : View(context) {
         if (f != null) {
             c.drawBitmap(f.bmp, null, RectF(f.x0, f.y0, f.x1, f.y1), Paint(Paint.FILTER_BITMAP_FLAG))
         } else {
-            p.color = sun
+            p.color = boxFace
             c.drawPath(face, p)
         }
         if (b == Btn.OFFLINE && dimOffline) {
-            p.color = Color.argb(120, 24, 21, 47)
+            p.color = withAlpha(navy, 120)
             c.drawPath(face, p)
         }
         p.style = Paint.Style.STROKE
         p.strokeWidth = 5f
-        p.color = ink2
+        p.color = navy
         c.drawPath(face, p)
 
         // label (font 2, spaced out) with a glitch fringe, tilted along the top edge of the box
@@ -535,11 +582,11 @@ class ComicView(context: Context) : View(context) {
         val base = cy - (fm.ascent + fm.descent) / 2f
         c.save()
         c.rotate(ang, cx, cy)
-        tp.color = withAlpha(magenta, 200)
+        tp.color = withAlpha(pink, 200)
         c.drawText(label, cx - 2.2f, base, tp)
-        tp.color = withAlpha(cyan, 200)
+        tp.color = withAlpha(lavender, 200)
         c.drawText(label, cx + 2.2f, base, tp)
-        tp.color = ink2
+        tp.color = navy
         c.drawText(label, cx, base, tp)
         c.restore()
         c.restore()
@@ -551,27 +598,6 @@ class ComicView(context: Context) : View(context) {
         return pathOf(q)
     }
 
-    private fun drawBolts(c: Canvas, pulse: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.style = Paint.Style.STROKE
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeJoin = Paint.Join.ROUND
-        val a = (120 + 135 * pulse).toInt().coerceAtMost(255)
-        for ((x, y) in listOf(100f to 976f, 430f to 968f, 462f to 1106f, 150f to 1114f)) {
-            val bolt = Path()
-            bolt.moveTo(x, y)
-            bolt.lineTo(x + 9f, y + 12f)
-            bolt.lineTo(x + 2f, y + 14f)
-            bolt.lineTo(x + 13f, y + 30f)
-            p.strokeWidth = 4f
-            p.color = withAlpha(sunLight, a)
-            c.drawPath(bolt, p)
-            p.strokeWidth = 1.6f
-            p.color = withAlpha(Color.WHITE, a)
-            c.drawPath(bolt, p)
-        }
-    }
-
     /** White NEW UPDATE tag (font 2) on the top-right of the UPDATE GAME box, tilted clockwise. */
     private fun drawNewTag(c: Canvas) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -581,12 +607,12 @@ class ComicView(context: Context) : View(context) {
         p.textAlign = Paint.Align.CENTER
         p.strokeJoin = Paint.Join.ROUND
         val fm = p.fontMetrics
-        val base = 991f - (fm.ascent + fm.descent) / 2f
+        val base = 878f - (fm.ascent + fm.descent) / 2f
         c.save()
-        c.rotate(9f, 412f, 991f)
+        c.rotate(9f, 412f, 878f)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 12f
-        p.color = ink2
+        p.color = navy
         c.drawText("NEW UPDATE", 412f, base, p)
         p.style = Paint.Style.FILL
         p.color = Color.WHITE
